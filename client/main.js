@@ -64,12 +64,12 @@ function follow(before) {
     demo.stop(); table.setup(S.you, colors()); if (S.phase === 'deal') { table.sync({ ...S, counts: [0, 0, 0, 0] }); table.dealOut(S.dealer, S.dir, S.counts[0], play.card); } else table.sync(S);
     return;
   }
-  if (before.phase === 'deal' && S.phase !== 'deal') table.setCounts(S.counts);
+  const pickUp = before.phase === 'deal' && S.phase !== 'deal'; if (pickUp) table.gather(S.counts);
   if (before.phase === 'trick' && S.phase !== 'trick') { table.take(before.winner); play.whoosh(); }
   if (table.trick.some((c, i) => c.userData.id !== S.trick[i])) table.sync(S);
   else for (let i = table.trick.length; i < S.trick.length; i++) { table.put(seatOf(S, i), S.trick[i]); play.card(); }
   if (S.phase === 'swap' && before.phase !== 'swap') { table.swap(S.pass); play.flip(); }
-  if (S.phase !== 'deal') table.setCounts(S.counts); table.setTurn(S.turn);
+  if (S.phase !== 'deal' && !pickUp) table.setCounts(S.counts); table.setTurn(S.turn);
   if ((S.phase === 'scores' || S.phase === 'over') && before.phase === 'trick') { const { gain, winners } = S.result; const top = Math.max(...gain); table.win(winners ?? (pairs() ? SEATS.filter((i) => gain[i] > 0) : S.opts.game === 'king' ? SEATS.filter((i) => gain[i] === top) : [])); }
 }
 
@@ -206,7 +206,8 @@ function game() {
     h('you3-button', { small: true, k: 'you3' })));
   if (!playing) out.push(results());
   else {
-    out.push(about(), hand());
+    // Nobody sees a hand, or the trump card, before the deal is over.
+    if (phase !== 'deal') out.push(hand()); if (phase !== 'deal' || kind === 'king') out.push(about());
     if (!awake()) out.push(h('div', { class: 'ask', k: 'auto' }, h('p', {}, t('autoYou')), h('button', { class: 'go', onclick: () => send({ t: 'back' }) }, t('back'))));
     else if (speaking()) out.push(phase === 'bid' ? bidder() : phase === 'answer' ? answerer() : chooser());
     else if (passing()) out.push(h('div', { class: 'ask high', k: 'pass' }, h('p', {}, t('passTo', { p: who((me + S.pass) & 3) })), h('button', { class: 'go', disabled: picked.length !== 3, onclick: () => { send({ t: 'give', ids: picked }); } }, `${t('passGo')} ${picked.length}/3`)));

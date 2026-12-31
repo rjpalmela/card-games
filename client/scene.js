@@ -54,7 +54,7 @@ export class Table {
 
   setup(me = 0, colors = PLAYER_COLORS) {
     this.dyn?.removeFromParent(); this.dyn = new THREE.Group(); this.scene.add(this.dyn); this.tweens.clear();
-    this.me = me; this.colors = colors; this.trick = []; this.counts = [0, 0, 0, 0]; this.piles = [[], [], [], []]; this.cheer = null; this.run = (this.run ?? 0) + 1;
+    this.me = me; this.colors = colors; this.trick = []; this.counts = [0, 0, 0, 0]; this.piles = [[], [], [], []]; this.cheer = null; this.dealt = null; this.run = (this.run ?? 0) + 1;
     this.people(); this.fans = SEATS.map((seat) => {
       const g = new THREE.Group(); g.position.copy(this.place(seat, 0, 0.95, 6)); g.rotation.y = this.yaw(seat); g.visible = seat !== me; this.dyn.add(g);
       const l = Array.from({ length: MAXFAN }, () => { const c = this.card(-1); c.visible = false; g.add(c); return c; }); return { g, l };
@@ -107,11 +107,20 @@ export class Table {
     for (let i = 0; i < n; i++) setTimeout(() => { if (run !== this.run) return; const c = this.card(-1); c.quaternion.copy(flat(this.yaw(to), false)); this.dyn.add(c); this.tween(420, (k) => { const e = ease(k); c.position.lerpVectors(from, this.hold(to), e); c.position.y += Math.sin(e * Math.PI) * 1.3; }).then(() => { c.removeFromParent(); if (run === this.run && i === n - 1) done?.(); }); }, i * 90);
   }
   swap(by) { SEATS.forEach((p) => this.fly(this.hold(p), (p + by) & 3, 3)); }
-  // Three rounds of cards from the dealer, landing in every hand.
+  // One card at a time from the dealer, face down, into an untidy heap in front of each player.
   dealOut(dealer, dir, size, tick) {
-    this.setCounts([0, 0, 0, 0]); const run = this.run; this.deck.visible = true; this.deck.position.copy(this.place(dealer, 0, 0, 3.2)); this.deck.rotation.y = this.yaw(dealer); const from = this.deck.position.clone().setY(0.5);
-    for (let k = 0; k < size; k++) for (let i = 1; i <= 4; i++) setTimeout(() => { if (run !== this.run) return; const s = (dealer + i * dir) & 3; this.fly(from, s, 1, () => { this.counts[s] = Math.min(size, this.counts[s] + 1); this.setCounts(this.counts); }); if (i === 1) tick?.(); }, k * (1700 / size) + i * 30);
-    setTimeout(() => { if (run === this.run) this.deck.visible = false; }, 1850);
+    this.setCounts([0, 0, 0, 0]); const run = this.run; this.dealt = []; this.deck.visible = true; this.deck.position.copy(this.place(dealer, -2.7, 0, 2.75)); this.deck.rotation.y = this.yaw(dealer); const from = this.deck.position.clone().setY(0.5);
+    const live = () => run === this.run && this.dealt; const off = (n) => (Math.random() - 0.5) * n; const total = size * 4;
+    for (let n = 0; n < total; n++) setTimeout(() => {
+      if (!live()) return; const s = (dealer + (n + 1) * dir) & 3; const k = Math.floor(n / 4); const c = this.card(-1); c.userData.seat = s; const to = this.place(s, off(1.1), 0.06 + k * 0.022, 3.15 + off(0.6)); const q0 = flat(this.yaw(dealer), false); const q1 = flat(this.yaw(s) + off(1.5), false);
+      c.scale.setScalar(0.92); this.dyn.add(c); this.dealt.push(c); this.tween(420, (t) => { const e = ease(t); c.position.lerpVectors(from, to, e); c.position.y += Math.sin(e * Math.PI) * 0.55; c.quaternion.slerpQuaternions(q0, q1, e); }, c); if (n === total - 1) this.deck.visible = false; if (n % 4 === 0) tick?.();
+    }, (n * 2050) / total);
+  }
+  // The deal is over: everyone picks up their heap.
+  gather(counts) {
+    const l = this.dealt; this.dealt = null; this.deck.visible = false; if (!l?.length) return this.setCounts(counts); this.counts = [...counts]; const run = this.run;
+    for (const c of l) { const from = c.position.clone(); const to = this.hold(c.userData.seat); const q0 = c.quaternion.clone(); const q1 = flat(this.yaw(c.userData.seat), false); this.tween(380, (t) => { const e = ease(t); c.position.lerpVectors(from, to, e); c.quaternion.slerpQuaternions(q0, q1, e); }, c).then(() => c.removeFromParent()); }
+    setTimeout(() => { if (run === this.run) this.setCounts(this.counts); }, 380);
   }
   win(seats) { this.cheer = { p: seats, t: performance.now() }; }
 

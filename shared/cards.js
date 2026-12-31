@@ -9,4 +9,4 @@ export const QUEEN_OF_SPADES = cardId(SPADES, Q); export const KING_OF_HEARTS = 
 export const NAMES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 export function shuffle(l, rng = Math.random) { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // Times in milliseconds. Tests shorten them.
-export const TIMES = { dealMs: 2600, passMs: 45000, chooseMs: 45000, playMs: 25000, trickMs: 1500, scoresMs: 25000, thinkMs: 750, missesToAuto: 2 };
+export const TIMES = { dealMs: 2700, passMs: 45000, chooseMs: 45000, playMs: 25000, trickMs: 1500, scoresMs: 25000, thinkMs: 750, missesToAuto: 2 };
