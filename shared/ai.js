@@ -1,7 +1,7 @@
 // The computers. They see their own hand and what has been played, imagine the hidden cards
 // several ways, play each idea out and keep the card that does best on average.
 import { suitOf, rankOf, shuffle, HEARTS, SPADES, Q } from './cards.js'; import { legal, play, copy, power, best } from './trick.js';
-import { worth } from './sueca.js'; import { king, CHOICES } from './king.js';
+import { worth } from './sueca.js'; import { king, UP, isDown, price } from './king.js';
 export const KINDS = { bold: 40, careful: 120, dealer: 80 }; // how many layouts each one imagines
 const low = (l, f) => l.reduce((a, b) => (f(b) < f(a) ? b : a)); const high = (l, f) => l.reduce((a, b) => (f(b) > f(a) ? b : a));
 
@@ -58,12 +58,16 @@ export function pick(m, p, kind = 'dealer', rng = Math.random) {
   }
   let b = 0; total.forEach((x, i) => { if (x > total[b]) b = i; }); return l[b];
 }
-// King: which festa suits this hand best.
-export function contract(m, p, kind = 'dealer', rng = Math.random) {
-  const total = CHOICES.map(() => 0);
-  for (let k = 0; k < (KINDS[kind] ?? 60); k++) { const hands = imagine(m, p, rng); CHOICES.forEach((c, i) => { const s = copy({ ...m.s, hands }); king.contract(s, c); total[i] += runOut(m.R, s, rng).pts[p]; }); }
-  return CHOICES[total.indexOf(Math.max(...total))];
+// King: what each kind of festa is worth to this hand, on average.
+export function festa(m, p, kind = 'dealer', rng = Math.random) {
+  const all = [...UP, 'nulos']; const total = all.map(() => 0); const n = Math.ceil((KINDS[kind] ?? 60) / 2);
+  for (let k = 0; k < n; k++) { const hands = imagine(m, p, rng); all.forEach((c, i) => { const s = copy({ ...m.s, hands }); king.contract(s, c); total[i] += runOut(m.R, s, rng).pts[p]; }); }
+  const w = Object.fromEntries(all.map((c, i) => [c, total[i] / n])); return { ...w, best: UP.reduce((a, b) => (w[b] > w[a] ? b : a)) };
 }
+const OTHERS = 60; // roughly what a festa brings when somebody else picks the trumps
+export function contract(m, p, kind, rng) { const w = festa(m, p, kind, rng); const l = king.choices(m).filter((c) => c === w.best || c === 'nulos' || c === 'fechar'); const v = (c) => (c === 'fechar' ? 100 : w[c]); return l.reduce((a, b) => (v(b) > v(a) ? b : a)); }
+export function bid(m, p, kind, rng) { const w = festa(m, p, kind, rng); const fair = (i) => (isDown(i) ? w.nulos : w[w.best]) - price(i) > OTHERS; return king.levels(m, p).find(fair) ?? null; }
+export function answer(m, p, kind, rng) { const w = festa(m, p, kind, rng); const { i } = m.auction.top; const keep = Math.max(w[w.best], w.nulos, m.auction.high <= 2 ? 100 : 0); return price(i) + (isDown(i) ? w.nulos : OTHERS) > keep; }
 // Hearts: the three cards to give away.
 export function give(m, p) {
   const h = m.s.hands[p]; const count = [0, 1, 2, 3].map((c) => h.filter((id) => suitOf(id) === c).length); const lowSpades = h.filter((id) => suitOf(id) === SPADES && rankOf(id) < Q).length;

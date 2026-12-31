@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { Match, GAMES } from '../shared/match.js'; import { newHand, legal, play } from '../shared/trick.js'; import { gamesFor } from '../shared/sueca.js'; import * as ai from '../shared/ai.js'; import { NAMES, suitOf } from '../shared/cards.js';
+import { Match, GAMES } from '../shared/match.js'; import { newHand as hand, legal, play, LEFT, RIGHT } from '../shared/trick.js'; import { gamesFor } from '../shared/sueca.js'; import * as ai from '../shared/ai.js'; import { NAMES, suitOf } from '../shared/cards.js';
+const newHand = (h, l, x, dir = RIGHT) => hand(h, l, dir, x);
 const c = (t) => 'cdsh'.indexOf(t.at(-1)) * 13 + NAMES.indexOf(t.slice(0, -1)); const cs = (t) => t.split(' ').map(c);
 const { sueca, copas, king } = GAMES; const run = (R, s, t) => cs(t).map((id) => { assert.ok(legal(R, s).includes(id), 'illegal ' + id); return play(R, s, id); }).at(-1);
 const hands = (...l) => l.map(cs); const sum = (l) => l.reduce((a, b) => a + b, 0);
@@ -22,10 +23,10 @@ test('Hearts: opening, first trick, breaking hearts', () => {
   assert.deepEqual(legal(copas, s), [c('7d')]); play(copas, s, c('7d')); play(copas, s, c('5c')); assert.equal(s.turn, 1); assert.deepEqual(legal(copas, s), [c('6d')]); s.broken = true; assert.equal(legal(copas, s).length, 2);
 });
 test('Hearts: pass left, right, across, keep; moon; end', () => {
-  const m = new Match('copas', { dealer: 0, len: 50 }); const dirs = []; for (let i = 0; i < 4; i++) { m.deal(); dirs.push(m.pass); assert.equal(m.stage, m.pass ? 'pass' : 'play'); } assert.deepEqual(dirs, [3, 1, 2, 0]);
+  const m = new Match('copas', { dealer: 0, len: 4 }); const dirs = []; for (let i = 0; i < 4; i++) { m.deal(); dirs.push(m.pass); assert.equal(m.stage, m.pass ? 'pass' : 'play'); } assert.deepEqual(dirs, [3, 1, 2, 0]);
   m.hand = 0; m.deal(); const three = m.s.hands[0].slice(0, 3); assert.ok(!m.give(0, [three[0], three[0], three[1]])); assert.ok(!m.give(0, m.s.hands[1].slice(0, 3))); for (let p = 0; p < 4; p++) assert.ok(m.give(p, m.s.hands[p].slice(0, 3))); m.exchange();
   assert.ok(three.every((id) => m.s.hands[3].includes(id))); assert.ok(m.s.hands.every((h) => h.length === 13)); assert.deepEqual(m.options(m.s.turn), [c('2c')]);
-  m.s.pts = [26, 0, 0, 0]; assert.equal(m.finish().winners, null); assert.deepEqual(m.scores, [0, 26, 26, 26]); m.scores = [40, 45, 10, 10]; m.s.pts = [5, 5, 8, 8]; assert.equal(m.finish().winners, null); m.s.pts = [5, 5, 7, 9]; assert.deepEqual(m.finish().winners, [2]);
+  m.s.pts = [26, 0, 0, 0]; assert.equal(m.finish().winners, null); assert.deepEqual(m.scores, [0, 26, 26, 26]); m.hand = 4; m.scores = [40, 45, 10, 10]; m.s.pts = [5, 5, 8, 8]; assert.deepEqual(m.finish().winners, [2, 3]); m.scores = [40, 45, 10, 10]; m.s.pts = [5, 5, 7, 9]; assert.deepEqual(m.finish().winners, [2]); assert.equal(new Match('copas', { len: 10 }).len, 10);
 });
 test('King: what each hand costs', () => {
   const go = (kind, t, n = 0, extra = {}) => { const s = newHand(t.split(' ').map((x) => [c(x)]), 0, { kind, n, size: 13, ...extra }); return run(king, s, t).pts; };
@@ -40,10 +41,26 @@ test('whole matches: all cards played by the rules, sums right, no computer sees
   for (const id of ['sueca', 'copas', 'king']) for (let k = 0; k < 3; k++) {
     const m = new Match(id, {}); let r = null; let guard = 0; const owners = [];
     while (!r?.winners) {
-      assert.ok(++guard < 200); m.deal(); if (m.stage === 'pass') { for (let p = 0; p < 4; p++) assert.ok(m.give(p, ai.give(m, p))); m.exchange(); } if (m.stage === 'choose') { owners.push(m.owner); assert.equal(m.options(m.owner).length, 0); assert.ok(m.choose(m.owner, ai.contract(m, m.owner, 'bold'))); }
+      assert.ok(++guard < 200); m.deal(); if (m.stage === 'pass') { for (let p = 0; p < 4; p++) assert.ok(m.give(p, ai.give(m, p))); m.exchange(); } if (m.owner >= 0) { owners.push(m.owner); assert.equal(m.options(m.owner).length, 0); } while (m.speaker >= 0) { const p = m.speaker; if (m.stage === 'bid') assert.ok(m.bid(p, ai.bid(m, p, 'bold'))); else if (m.stage === 'answer') assert.ok(m.answer(p, ai.answer(m, p, 'bold'))); else assert.ok(m.choose(p, ai.contract(m, p, 'bold'))); }
       while (!m.s.over) { const p = m.s.turn; const h = ai.imagine(m, p, Math.random); assert.deepEqual(h.map((x) => x.length), m.s.hands.map((x) => x.length)); assert.equal(new Set([...h.flat(), ...m.gone]).size, m.R.deck.length); assert.ok(m.play(p, guard === 1 ? ai.pick(m, p, 'bold') : ai.quick(m.R, m.s))); }
       if (id === 'sueca') assert.equal(sum(m.s.pts), 120); if (id === 'copas') assert.equal(sum(m.s.pts), 26); r = m.finish();
     }
     if (id === 'king') { assert.equal(m.hand, 10); assert.equal(sum(m.scores), 0); assert.equal(new Set(owners).size, 4); }
   }
+});
+test('King and Hearts run to the left; the dealer of a King hand plays first', () => {
+  const s = newHand(['Kc', 'Ac', '2c', '3c'].map((x) => [c(x)]), 0, { kind: 'vazas' }, LEFT); play(king, s, c('Kc')); assert.equal(s.turn, 3); run(king, s, '3c 2c'); assert.equal(play(king, s, c('Ac')).w, 1);
+  const m = new Match('king', { dealer: 2 }); m.deal(); assert.equal(m.s.turn, 2); m.deal(); assert.equal(m.s.turn, 1);
+});
+const auction = () => { const m = new Match('king', { dealer: 3 }); for (let i = 0; i < 7; i++) m.deal(); assert.equal(m.owner, 1); return m; }; const L = (x) => ['1+', '2+', '3+', '1-', '4+', '5+', '6+', '2-', '7+', '8+'].indexOf(x);
+test('King: bidding starts on the owner’s left, goes up, and the first in line may equal', () => {
+  const m = auction(); assert.equal(m.speaker, 0); assert.ok(!m.bid(3, 0)); assert.ok(m.bid(0, L('3+'))); assert.ok(!m.bid(3, L('3+'))); assert.ok(!m.bid(3, L('2+'))); assert.ok(m.bid(3, L('1-'))); assert.ok(m.bid(2, null)); assert.equal(m.speaker, 0); assert.ok(m.bid(0, L('1-'))); assert.equal(m.speaker, 3); assert.ok(m.bid(3, null));
+  assert.equal(m.stage, 'answer'); assert.ok(m.answer(1, false)); assert.equal(m.speaker, 0); assert.ok(!m.bid(0, L('1-'))); assert.ok(m.bid(0, L('4+'))); assert.ok(m.answer(1, true)); assert.equal(m.chooser, 0); assert.ok(!m.choose(0, 'nulos')); assert.ok(!m.choose(1, '0')); assert.ok(m.choose(0, 'sem')); assert.equal(m.s.turn, 1);
+  m.s.pts = [50, 150, 75, 50]; assert.deepEqual(m.finish().gain, [-50, 250, 75, 50]);
+});
+test('King: a negative bid needs no trumps; eight cannot be refused; refusing for good leaves the owner to choose', () => {
+  let m = auction(); m.bid(0, null); m.bid(3, L('2-')); m.bid(2, null); m.answer(1, true); assert.equal(m.stage, 'play'); assert.equal(m.s.kind, 'nulos'); m.s.pts = [100, 25, 25, 175]; assert.deepEqual(m.finish().gain, [100, 175, 25, 25]);
+  m = auction(); m.bid(0, L('8+')); assert.equal(m.speaker, 3); m.bid(3, null); m.bid(2, null); assert.equal(m.stage, 'choose'); assert.equal(m.chooser, 0);
+  m = auction(); m.bid(0, L('5+')); m.bid(3, null); m.bid(2, null); m.answer(1, false); m.bid(0, null); assert.equal(m.chooser, 1); assert.equal(m.sale, null); assert.ok(!m.choose(1, 'fechar')); assert.ok(m.choose(1, 'nulos'));
+  m = auction(); for (const p of [0, 3, 2]) m.bid(p, null); assert.ok(m.choose(1, 'fechar')); assert.ok(m.s.over); assert.deepEqual(m.finish().gain, [75, 100, 75, 75]);
 });

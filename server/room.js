@@ -46,18 +46,22 @@ export class Room {
   next() {
     const { m } = this;
     if (m.stage === 'pass') { this.setPhase('pass', this.times.passMs); for (const i of SEATS) if (this.bot(i)) this.later(this.think() * 2, () => this.computer(i)); }
-    else if (m.stage === 'choose') { this.setPhase('choose', this.times.chooseMs); if (this.bot(m.owner)) this.later(this.think() * 2.5, () => this.computer(m.owner)); }
+    else if (m.speaker >= 0) { const i = m.speaker; this.setPhase(m.stage, this.times.chooseMs); if (this.bot(i)) this.later(this.think() * 2, () => this.computer(i)); }
     else this.turn();
   }
   turn() { const i = this.m.s.turn; this.setPhase('play', this.times.playMs); if (this.bot(i)) this.later(this.think(), () => this.computer(i)); }
   computer(i) {
     const { m } = this; const kind = this.seats[i].ai ?? 'dealer';
     if (this.phase === 'pass') { m.give(i, ai.give(m, i)); this.dirty = true; this.passed(); }
-    else if (this.phase === 'choose' && i === m.owner) { m.choose(i, ai.contract(m, i, kind, this.rng)); this.chosen(); }
+    else if (i === m.speaker) {
+      // Nobody's points are promised for them: whoever is away passes.
+      if (this.phase === 'bid') m.bid(i, this.seats[i].ai ? ai.bid(m, i, kind, this.rng) : null); else if (this.phase === 'answer') m.answer(i, ai.answer(m, i, kind, this.rng)); else m.choose(i, ai.contract(m, i, kind, this.rng));
+      this.spoken();
+    }
     else if (this.phase === 'play' && i === m.s.turn) this.put(i, ai.pick(m, i, kind, this.rng));
   }
   passed() { if (this.m.stage === 'pass' && this.m.passed.every(Boolean)) { this.m.exchange(); this.setPhase('swap', this.times.trickMs * 2); } }
-  chosen() { this.setPhase('chosen', this.times.trickMs * 1.3); }
+  spoken() { if (this.m.stage === 'play') this.setPhase('chosen', this.times.trickMs * 1.6); else this.next(); }
   put(i, id) { const r = this.m.play(i, id); if (!r) return false; if (r.t) this.setPhase('trick', this.times.trickMs); else this.turn(); return true; }
   afterTrick() {
     if (!this.m.s.over) return this.turn();
@@ -78,9 +82,9 @@ export class Room {
     const due = t >= this.deadline;
     if (this.phase === 'deal' && due) this.next();
     else if (this.phase === 'pass' && due) { for (const i of SEATS) if (this.phase === 'pass' && !this.m.passed[i]) this.late(i); }
-    else if (this.phase === 'choose' && due) this.late(this.m.owner);
+    else if (this.phase === this.m.stage && this.m.speaker >= 0 && due) this.late(this.m.speaker);
     else if (this.phase === 'play' && due) this.late(this.m.s.turn);
-    else if ((this.phase === 'swap' || this.phase === 'chosen') && due) this.turn();
+    else if ((this.phase === 'swap' || this.phase === 'chosen') && due) this.afterTrick();
     else if (this.phase === 'trick' && due) this.afterTrick();
     else if (this.phase === 'scores' && (due || this.people().every((i) => this.seats[i].ready))) this.deal();
     this.flush();
@@ -95,9 +99,10 @@ export class Room {
     if (!m) return v;
     const { s } = m; const done = this.phase === 'trick'; const end = this.phase === 'scores' || this.phase === 'over';
     // The deal ends before the contract is known, and the last trick stays on the table for a moment.
-    Object.assign(v, { hand: m.hand, dealer: m.dealer, scores: m.scores, sheet: m.sheet, counts: s.hands.map((h) => h.length), cards: s.hands[i], won: s.won, n: s.n,
-      turn: this.phase === 'play' ? s.turn : this.phase === 'choose' ? m.owner : -1, trick: done ? m.last.ids : s.trick, leader: done ? m.last.leader : s.leader, winner: done ? m.last.w : -1,
-      last: m.last, trump: s.trump, kind: s.kind ?? null, shown: m.shown, owner: m.owner, can: this.phase === 'play' ? m.options(i) : [] });
+    Object.assign(v, { hand: m.hand, dir: s.dir, dealer: m.dealer, scores: m.scores, sheet: m.sheet, counts: s.hands.map((h) => h.length), cards: s.hands[i], won: s.won, n: s.n,
+      turn: this.phase === 'play' ? s.turn : this.phase === m.stage ? m.speaker : -1, trick: done ? m.last.ids : s.trick, leader: done ? m.last.leader : s.leader, winner: done ? m.last.w : -1,
+      last: m.last, trump: s.trump, kind: s.kind ?? null, shown: m.shown, owner: m.owner, chooser: m.chooser, sale: m.sale, can: this.phase === 'play' ? m.options(i) : [] });
+    if (m.auction) { const { bids, out, top } = m.auction; v.auction = { bids, out, top }; if (m.speaker === i && this.phase === m.stage) v.choices = m.stage === 'bid' ? m.R.levels(m, i) : m.stage === 'choose' ? m.R.choices(m) : []; }
     // In Sueca the points are counted at the end, as at a real table.
     if (!m.R.pairs) v.pts = s.pts;
     if (m.pass) { v.pass = m.pass; v.done = m.passed.map(Boolean); v.gave = m.passed[i]; if (m.got) v.got = m.got[i]; }
@@ -125,7 +130,9 @@ export class Room {
     else if (s.auto) return;
     else if (m.t === 'play' && this.phase === 'play') { if (Number.isInteger(m.id) && this.put(i, m.id)) s.misses = 0; }
     else if (m.t === 'give' && this.phase === 'pass') { if (this.m.give(i, m.ids)) { s.misses = 0; this.dirty = true; this.passed(); } }
-    else if (m.t === 'choose' && this.phase === 'choose') { if (this.m.choose(i, m.c)) { s.misses = 0; this.chosen(); } }
+    else if (m.t === 'bid' && this.phase === 'bid') { if ((m.i === null || Number.isInteger(m.i)) && this.m.bid(i, m.i)) { s.misses = 0; this.spoken(); } }
+    else if (m.t === 'answer' && this.phase === 'answer') { if (typeof m.yes === 'boolean' && this.m.answer(i, m.yes)) { s.misses = 0; this.spoken(); } }
+    else if (m.t === 'choose' && this.phase === 'choose') { if (this.m.choose(i, m.c)) { s.misses = 0; this.spoken(); } }
     this.tick();
   }
 }

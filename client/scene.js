@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as TX from './textures.js';
+import { seatOf } from '../shared/trick.js';
 
 const { PLAYER_COLORS, COLS, ROWS, BACK } = TX; const SEATS = [0, 1, 2, 3];
 const UP = new THREE.Vector3(0, 1, 0); const CW = 1.3; const CH = 1.82; const MAXFAN = 13; const TRICK = 1.38;
@@ -26,7 +27,7 @@ export class Table {
   }
   tex(cv) { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); return t; }
   mesh(geo, mat, cast = true) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; return m; }
-  // My seat is nearest and play runs counter-clockwise: the next player sits on my right.
+  // My seat is nearest; seat + 1 sits on my right.
   yaw(seat) { return ((seat - this.me) * Math.PI) / 2; }
   place(seat, x, y, z) { return new THREE.Vector3(x, y, z).applyAxisAngle(UP, this.yaw(seat)); }
 
@@ -99,7 +100,7 @@ export class Table {
   // Everything at once, with no movement: on arrival and for a new hand.
   sync(s) {
     for (const c of this.trick) c.removeFromParent(); this.trick = []; for (const l of this.piles) { for (const c of l) c?.removeFromParent(); l.length = 0; }
-    this.setCounts(s.counts); s.trick.forEach((id, i) => this.put((s.leader + i) & 3, id, true)); s.won.forEach((n, p) => { for (let i = 0; i < n; i++) { this.piles[p].push(null); this.heap(p); } }); this.setTurn(s.turn);
+    this.setCounts(s.counts); s.trick.forEach((id, i) => this.put(seatOf(s, i), id, true)); s.won.forEach((n, p) => { for (let i = 0; i < n; i++) { this.piles[p].push(null); this.heap(p); } }); this.setTurn(s.turn);
   }
   fly(from, to, n = 1, done) { // face-down cards: from the deck, or from hand to hand
     const run = this.run;
@@ -107,9 +108,9 @@ export class Table {
   }
   swap(by) { SEATS.forEach((p) => this.fly(this.hold(p), (p + by) & 3, 3)); }
   // Three rounds of cards from the dealer, landing in every hand.
-  dealOut(dealer, size, tick) {
+  dealOut(dealer, dir, size, tick) {
     this.setCounts([0, 0, 0, 0]); const run = this.run; this.deck.visible = true; this.deck.position.copy(this.place(dealer, 0, 0, 3.2)); this.deck.rotation.y = this.yaw(dealer); const from = this.deck.position.clone().setY(0.5);
-    for (let k = 0; k < size; k++) for (let i = 1; i <= 4; i++) setTimeout(() => { if (run !== this.run) return; const s = (dealer + i) & 3; this.fly(from, s, 1, () => { this.counts[s] = Math.min(size, this.counts[s] + 1); this.setCounts(this.counts); }); if (i === 1) tick?.(); }, k * (1700 / size) + i * 30);
+    for (let k = 0; k < size; k++) for (let i = 1; i <= 4; i++) setTimeout(() => { if (run !== this.run) return; const s = (dealer + i * dir) & 3; this.fly(from, s, 1, () => { this.counts[s] = Math.min(size, this.counts[s] + 1); this.setCounts(this.counts); }); if (i === 1) tick?.(); }, k * (1700 / size) + i * 30);
     setTimeout(() => { if (run === this.run) this.deck.visible = false; }, 1850);
   }
   win(seats) { this.cheer = { p: seats, t: performance.now() }; }

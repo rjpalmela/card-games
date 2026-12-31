@@ -4,7 +4,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Demo {
   constructor(table) { this.table = table; this.run = 0; }
   stop() { this.run++; }
-  view() { const { s } = this.m; return { counts: s.hands.map((h) => h.length), trick: s.trick, leader: s.leader, won: s.won, turn: s.turn }; }
+  view() { const { s } = this.m; return { counts: s.hands.map((h) => h.length), trick: s.trick, leader: s.leader, dir: s.dir, won: s.won, turn: s.turn }; }
   start(still) { const run = ++this.run; this.m = new Match('sueca'); this.m.deal(); this.table.setup(0, TEAM_COLORS); for (let i = 0; i < 6; i++) this.m.play(this.m.s.turn, quick(this.m.R, this.m.s)); this.table.sync(this.view()); if (!still) this.loop(run).catch((e) => console.error('demo stopped', e)); }
   async loop(run) {
     const live = () => run === this.run; await wait(900);

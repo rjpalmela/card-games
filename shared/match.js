@@ -8,8 +8,8 @@ export class Match {
     this.dealer = dealer ?? Math.floor(rng() * 4); this.hand = 0; this.scores = [0, 0, 0, 0]; this.extra = 0; this.sheet = [];
   }
   deal() {
-    this.hand++; if (this.hand > 1) this.dealer = next(this.dealer);
-    this.shown = null; this.known = {}; this.gone = []; this.voids = [0, 1, 2, 3].map(() => [false, false, false, false]); this.last = null; this.pass = 0; this.passed = null; this.got = null; this.owner = -1; this.result = null;
+    this.hand++; if (this.hand > 1) this.dealer = next(this.dealer, this.R.dir);
+    this.shown = null; this.known = {}; this.gone = []; this.voids = [0, 1, 2, 3].map(() => [false, false, false, false]); this.last = null; this.pass = 0; this.passed = null; this.got = null; this.owner = -1; this.chooser = -1; this.auction = null; this.sale = null; this.result = null;
     this.R.deal(this);
   }
   options(p) { return this.stage === 'play' && !this.s.over && this.s.turn === p ? legal(this.R, this.s) : []; }
@@ -24,6 +24,10 @@ export class Match {
     this.passed[p] = [...ids]; return true;
   }
   exchange() { this.R.exchange(this); }
-  choose(p, c) { return this.stage === 'choose' && p === this.owner && this.R.choose(this, c); }
+  // King: who has to speak, whether it is to bid, to answer the best bid or to choose.
+  get speaker() { return { bid: this.auction?.turn, answer: this.owner, choose: this.chooser }[this.stage] ?? -1; }
+  bid(p, x) { return this.stage === 'bid' && p === this.speaker && this.R.bid(this, p, x); }
+  answer(p, yes) { return this.stage === 'answer' && p === this.owner && this.R.answer(this, yes); }
+  choose(p, c) { return this.stage === 'choose' && p === this.chooser && this.R.choose(this, c); }
   finish() { this.result = { ...this.R.finish(this), won: [...this.s.won] }; this.sheet.push({ kind: this.s.kind ?? null, trump: this.s.trump, gain: this.result.gain }); return this.result; }
 }

@@ -5,7 +5,7 @@ function setup(n = 1) {
   for (let i = 0; i < n; i++) { const k = r.addHuman({ name: 'P' + i, token: 't' + i }); at.push(k); r.attach(k, (m) => got[i].push(JSON.parse(JSON.stringify(m)))); }
   return { r, got, at, run: (ms, each) => { for (const end = t + ms; t < end;) { t += 100; each?.(); r.tick(); } }, get t() { return t; } };
 }
-const act = (r, i) => { const { m } = r; if (r.phase === 'scores') r.handle(i, { t: 'ready' }); else if (r.phase === 'pass' && !m.passed[i]) r.handle(i, { t: 'give', ids: m.s.hands[i].slice(0, 3) }); else if (r.phase === 'choose') r.handle(i, { t: 'choose', c: 'sem' }); else if (r.phase === 'play' && m.options(i).length) r.handle(i, { t: 'play', id: m.options(i)[0] }); };
+const act = (r, i) => { const { m } = r; if (r.phase === 'scores') r.handle(i, { t: 'ready' }); else if (r.phase === 'pass' && !m.passed[i]) r.handle(i, { t: 'give', ids: m.s.hands[i].slice(0, 3) }); else if (r.phase === 'bid') r.handle(i, { t: 'bid', i: m.speaker === i && !m.auction.top ? 1 : null }); else if (r.phase === 'answer') r.handle(i, { t: 'answer', yes: true }); else if (r.phase === 'choose') r.handle(i, { t: 'choose', c: 'sem' }); else if (r.phase === 'play' && m.options(i).length) r.handle(i, { t: 'play', id: m.options(i)[0] }); };
 const state = (l) => l.filter((m) => m.t === 'state').at(-1);
 
 for (const game of Object.keys(GAMES)) test(`${game}: one person plays a whole match, then picks another game`, () => {
@@ -26,7 +26,7 @@ test('someone who left goes on autopilot and gets the seat back', () => { const 
 test('the table waits when nobody is connected', () => { const x = setup(); x.r.handle(0, { t: 'start' }); x.run(4000); const n = x.r.m.gone.length; const { phase } = x.r; x.r.detach(0, x.r.seats[0].send); x.run(600000); assert.equal(x.r.m.gone.length, n); assert.equal(x.r.phase, phase); });
 test('bad messages change nothing', () => {
   const x = setup(); x.r.handle(0, { t: 'opts', game: 'copas' }); x.r.handle(0, { t: 'start' }); x.run(3000); assert.equal(x.r.phase, 'pass'); const h = x.r.m.s.hands;
-  for (const m of [{ t: 'play', id: h[0][0] }, { t: 'give' }, { t: 'give', ids: [1, 1, 1] }, { t: 'give', ids: h[1].slice(0, 3) }, { t: 'give', ids: [null, 'x', {}] }, { t: 'choose', c: '0' }, { t: 'seat', i: 1 }, { t: 'rematch' }, { t: 'say', phrase: 'x' }]) x.r.handle(0, m);
+  for (const m of [{ t: 'play', id: h[0][0] }, { t: 'give' }, { t: 'give', ids: [1, 1, 1] }, { t: 'give', ids: h[1].slice(0, 3) }, { t: 'give', ids: [null, 'x', {}] }, { t: 'choose', c: '0' }, { t: 'bid', i: 1 }, { t: 'answer', yes: true }, { t: 'seat', i: 1 }, { t: 'rematch' }, { t: 'say', phrase: 'x' }]) x.r.handle(0, m);
   assert.equal(x.r.phase, 'pass'); assert.equal(x.r.m.passed[0], null); assert.equal(x.r.seats[0].name, 'P0'); x.r.handle(0, { t: 'end' }); assert.equal(x.r.phase, 'lobby');
 });
 test('someone who leaves is replaced at once, and the seat is not given back', () => { const x = setup(2); x.r.handle(0, { t: 'start' }); let was = 0; x.run(60000, () => { if (x.r.phase === 'play' && x.r.m.s.turn === 2 && !was) { was = x.r.m.gone.length; x.r.handle(2, { t: 'leave' }); x.r.detach(2, x.r.seats[2].send); assert.equal(x.r.seats[2].token, null); x.run(1500); assert.ok(x.r.m.gone.length > was); } act(x.r, 0); }); assert.ok(was || x.r.seats[2].auto); x.r.handle(0, { t: 'end' }); assert.equal(x.r.seats[2], null); });
