@@ -1,57 +1,62 @@
 import './style.css';
 import { suitOf, rankOf, NAMES } from '../shared/cards.js'; import { GAMES } from '../shared/match.js'; import { HANDS, LEVELS, isDown, price } from '../shared/king.js'; import { seatOf } from '../shared/trick.js';
-import { translator, LANGS, LANG_NAMES } from './i18n.js'; import { GUIDE } from './guide.js'; import { h, children } from './dom.js';
+import { translator, LANGS, LANG_NAMES } from './i18n.js'; import { you3, termsUrl, nickInput, langSelect } from './you3.js'; import { GUIDE } from './guide.js'; import { h, children } from './dom.js';
 import { Table } from './scene.js'; import { Demo } from './demo.js';
 import { PLAYER_COLORS, TEAM_COLORS, SHAPES, COLS, ROWS, BACK, suitColor, drawSheet } from './textures.js';
-import { play, unlock, nextSound, soundMode } from './sound.js';
+import { play, unlock } from './sound.js';
 
 const AI_NAMES = { bold: 'Rocco', careful: 'Ada', dealer: 'Milo' }; const SEATS = [0, 1, 2, 3];
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }, drop(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } } };
+// Language, nickname and sound are the same in every You+3 game: see you3.js. The names on the right are where this game kept them before.
+const oldSound = store.get('sound');
+you3.init({ game: 'cards', old: { lang: store.get('lang'), nick: store.get('name'), music: oldSound === 'fx' || oldSound === 'off' ? 0 : null, fx: oldSound === 'off' ? 0 : null }, busy: () => live(S) && S.phase !== 'over', how: () => openGuide(S?.opts.game ?? opts.game), full: () => goFull(), extra: () => (live(S) && S.host === S.you ? [{ text: t('endGame'), run: () => send({ t: 'end' }) }] : []),
+  leave: () => (S ? { text: t('leave'), note: S.phase === 'lobby' || S.phase === 'over' ? null : t(S.seats.some((s, i) => !s?.ai && s?.on && i !== S.you) ? 'leaveNote' : 'leaveAlone'), run: leave } : null) });
+for (const k of ['lang', 'name', 'sound']) store.drop(k);
 const el = (id) => document.getElementById(id); const ui = el('ui');
 const ICON = {
-  hub: 'M3 2h7a1.500 1.500 0 0 1 1.500 1.500v7A1.500 1.500 0 0 1 10 12H3a1.500 1.500 0 0 1-1.500-1.500v-7A1.500 1.500 0 0 1 3 2zM14 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3.500 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M14 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
-  help: 'M9 9a3 3 0 1 1 4.500 2.600c-1 .600-1.500 1.200-1.500 2.400M12 17.500h.01', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', say: 'M4 4h16v12H10l-5 4v-4H4z', door: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',
-  fx: 'M4 9v6h4l6 5V4L8 9zM17.500 8.500a5 5 0 0 1 0 7M20 6a9 9 0 0 1 0 12', off: 'M4 9v6h4l6 5V4L8 9zM17 9l5 6M22 9l-5 6', on: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+  say: 'M4 4h16v12H10l-5 4v-4H4z',
 };
 const path = (d, cls) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); if (cls) s.setAttribute('class', cls); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); return s; };
 const svg = (n) => path(ICON[n]); const suit = (c) => path(SHAPES[c], 'suit s' + c);
 
 let S = null; // the last state the server sent
-let lang = LANGS.includes(store.get('lang')) ? store.get('lang') : LANGS.includes(navigator.language.slice(0, 2)) ? navigator.language.slice(0, 2) : 'en'; let t;
+let lang = you3.lang; let t;
 // King players in Portugal say "casa" for a trick.
 function applyLocale() { const base = translator(lang); t = (k, v) => { const x = base(k, v); return lang === 'pt' && S?.opts.game === 'king' ? x.replace(/vaza/g, 'casa').replace(/Vaza/g, 'Casa') : x; }; document.documentElement.lang = lang; el('rotate').textContent = t('rotate'); } applyLocale();
 
 // ---- connection ---------------------------------------------------------------
 let ws; let stateAt = 0; let code = new URLSearchParams(location.search).get('m')?.toUpperCase() ?? null;
-let error = null; let lost = false; let retry = 0; let joined = false; let first = null;
+let error = null; let lost = false; let retry = 0; let joined = false; let away = null; let first = null;
 const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  ws.onopen = () => { retry = 0; lost = false; const token = code && store.get('seat-' + code); if (token) send({ t: 'join', code, token, peek: true }); if (first) { send(first); first = null; } render(); };
+  ws.onopen = () => { retry = 0; lost = false; const at = code ?? store.get('last'); const token = at && store.get('seat-' + at); if (token) send({ t: code ? 'join' : 'look', code: at, token, peek: true }); if (first) { send(first); first = null; } render(); };
   ws.onmessage = (e) => receive(JSON.parse(e.data));
   ws.onclose = () => { lost = true; render(); setTimeout(connect, Math.min(5000, 400 * 2 ** retry++)); };
 }
 function enter(m) { error = null; unlock(); if (ws?.readyState === 1) send(m); else { first = m; render(); } }
 function receive(m) {
-  if (m.t === 'joined') { code = m.code; joined = true; store.set('seat-' + code, m.token); history.replaceState(null, '', '?m=' + code); }
-  else if (m.t === 'error') { error = t(m.k); if (m.k === 'gone') { S = null; joined = false; code = null; history.replaceState(null, '', '/'); demoTable(); } render(); }
+  if (m.t === 'joined') { code = m.code; joined = true; store.set('seat-' + code, m.token); store.set('last', code); away = null; error = null; history.replaceState(null, '', location.pathname + '?m=' + code); }
+  else if (m.t === 'error') { error = t(m.k); if (S) demoTable(); S = null; joined = false; code = null; history.replaceState(null, '', '/'); render(); }
+  // The table this browser was last at: the first screen offers the way back.
+  else if (m.t === 'seat') { away = m.there && !code ? m.code : null; if (!m.there) store.drop('last'); render(); }
   else if (m.t === 'state') { const before = S; S = m; stateAt = performance.now(); follow(before); render(); }
   else if (m.t === 'say') { bubble(m.i, t('q_' + m.phrase)); if (m.i !== S?.you) play.ping(); }
 }
-function leave() { send({ t: 'leave' }); store.drop('seat-' + code); setTimeout(() => { location.href = '/'; }, 150); }
+function leave() { send({ t: 'leave' }); store.drop('seat-' + code); store.drop('last'); setTimeout(() => { location.href = '/'; }, 150); }
 
 // ---- table --------------------------------------------------------------------
 const low = matchMedia('(pointer:coarse)').matches || innerHeight < 500; let table = null; let demo = null;
 const bubbles = {}; const bubbleT = {};
 function bubble(i, text) { bubbles[i] = text; clearTimeout(bubbleT[i]); bubbleT[i] = setTimeout(() => { delete bubbles[i]; render(); }, 4000); render(); }
-const nameOf = (s) => (s.ai ? AI_NAMES[s.ai] : s.name); const who = (i) => (i === S.you ? t('you') : nameOf(S.seats[i])); const names = (l) => l.map(who).join(', ');
+const nameOf = (i) => { const s = S.seats[i]; return s.ai ? AI_NAMES[s.ai] : s.name || t('playerN', { n: i + 1 }); }; const who = (i) => (i === S.you ? t('you') : nameOf(i)); const names = (l) => l.map(who).join(', ');
 const demoTable = () => { if (table) demo.start(matchMedia('(prefers-reduced-motion:reduce)').matches); };
 const pairs = () => S.opts.game === 'sueca'; const colors = () => (pairs() ? TEAM_COLORS : PLAYER_COLORS); const live = (s) => !!s && s.phase !== 'lobby';
 const mateOf = (i) => (i + 2) & 3; const ours = (i) => (i & 1) === (S.you & 1);
 
 // Bring the table in line with a new state.
 function follow(before) {
-  if (!live(S)) { panel = null; picked = []; menu = false; if (live(before)) demoTable(); return; }
+  if (!live(S)) { panel = null; picked = []; if (live(before)) demoTable(); return; }
   if (S.phase !== before?.phase) { if (S.phase !== 'pass') picked = []; if (S.phase === 'over' && S.result.winners.includes(S.you)) setTimeout(() => play.win(), 300); }
   if (S.turn === S.you && !(before?.phase === S.phase && before.turn === S.you && before.n === S.n)) play.lead();
   if (!table) return;
@@ -69,7 +74,7 @@ function follow(before) {
 }
 
 // ---- acting -------------------------------------------------------------------
-let panel = null; let picked = []; let toast = null; let toastT; let menu = false;
+let panel = null; let picked = []; let toast = null; let toastT;
 function showToast(x) { toast = x; render(); clearTimeout(toastT); toastT = setTimeout(() => { toast = null; render(); }, 2600); }
 const awake = () => !S.seats[S.you].auto; const passing = () => S.phase === 'pass' && !S.gave && awake(); const myTurn = () => S.phase === 'play' && S.turn === S.you && awake();
 function tap(id) {
@@ -110,30 +115,49 @@ const chooser = () => h('div', { class: 'choose', k: 'choose', role: 'group', 'a
 
 // ---- screens --------------------------------------------------------------------
 let guide = null; const openGuide = (g) => { guide = g; store.set('guide', 'seen'); render(); }; const closeGuide = () => { guide = null; render(); };
-const legalLink = () => h('a', { href: `https://youplus3.com/${lang === 'pt' ? 'pt/' : ''}terms/`, target: '_blank', rel: 'noopener' }, t('legal'));
+const legalLink = () => h('a', { href: termsUrl(), target: '_blank', rel: 'noopener' }, t('legal'));
 const guidePage = () => h('div', { class: 'end', k: 'guide', onclick: (e) => { if (e.target === e.currentTarget) closeGuide(); } }, h('div', { class: 'form guide', role: 'dialog', 'aria-label': t('how') }, h('div', { class: 'head' }, h('div', { class: 'seg' }, Object.keys(GAMES).map((g) => h('button', { class: g === guide ? 'on' : null, 'aria-pressed': String(g === guide), onclick: () => openGuide(g) }, t('g_' + g)))), h('button', { class: 'x', 'aria-label': t('close'), onclick: closeGuide }, '×')),
   h('div', { class: 'cards', k: guide }, GUIDE[guide][lang].map(([a, b], n) => h('section', { k: n }, h('h3', {}, a), h('p', {}, b)))), h('p', { class: 'small' }, legalLink())));
 const helpRow = (g) => h('div', { class: 'helprow' }, h('button', { type: 'button', class: store.get('guide') ? null : 'new', onclick: () => openGuide(g) }, t('how')), legalLink());
-const langField = () => h('label', {}, t('language'), h('select', { id: 'f-lang', onchange: (e) => { lang = e.target.value; store.set('lang', lang); applyLocale(); render(); } }, LANGS.map((l) => { const o = h('option', { value: l }, LANG_NAMES[l]); if (l === lang) o.setAttribute('selected', ''); return o; })));
-const brand = () => h('div', { class: 'brand' }, h('h1', {}, 'Cartas'), h('p', {}, t('tagline')));
+const brand = () => h('div', { class: 'brand' }, h('h1', {}, 'Last', h('br'), 'Trick'), h('p', {}, t('tagline')));
 
-let nameDraft = store.get('name') ?? '';
+// What the table plays: chosen on the first screen or in the lobby, and remembered in this browser.
+let opts = { game: 'sueca' }; try { const o = JSON.parse(store.get('opts')); if (GAMES[o?.game]) opts = o; } catch { /* nothing kept yet */ }
+const setOpts = (o) => { opts = o.game ? o : { ...opts, ...o }; store.set('opts', JSON.stringify(opts)); if (S) send({ t: 'opts', ...o }); else render(); };
+const choices = ({ game, len }, can, set) => { const { lens } = GAMES[game]; const now = lens.includes(len) ? len : lens[0];
+  return h('div', { class: 'games', k: 'games' }, h('div', { class: 'small dim' }, t('game')), h('div', { class: 'seg' }, Object.keys(GAMES).map((g) => h('button', { type: 'button', class: game === g ? 'on' : null, 'aria-pressed': String(game === g), disabled: !can, onclick: () => set({ game: g }) }, t('g_' + g)))), h('p', { class: 'small' }, t('gd_' + game)),
+    lens.length > 1 ? h('div', { class: 'seg' }, [...lens].sort((a, b) => a - b).map((n) => h('button', { type: 'button', class: now === n ? 'on' : null, 'aria-pressed': String(now === n), disabled: !can, onclick: () => set({ len: n }) }, t(n === 1 ? 'series1' : 'seriesN', { n })))) : null); };
+const nick = () => you3.nick; let nickT;
+// The field stays the same element while someone types in it, and is made anew when the language changes what "You" says.
+const field = (e, k, id) => { e._k = k; e.id = id; return e; };
+const nickLabel = () => h('label', {}, t('name'), field(nickInput(), 'nick-' + lang, 'f-name'));
+const who2 = () => h('div', { class: 'two' }, nickLabel(), h('label', {}, t('language'), field(langSelect(), 'lang', 'f-lang')));
+you3.on((keys) => {
+  if (keys.includes('lang')) { lang = you3.lang; applyLocale(); }
+  // Typing a nickname at the table reaches the others a moment later.
+  if (keys.includes('nick')) { const f = el('f-name'); if (f && document.activeElement !== f) f.value = nick() || t('you'); if (joined) { clearTimeout(nickT); nickT = setTimeout(() => send({ t: 'me', name: nick() }), 300); } }
+  render();
+});
+const playNow = () => { goFull(true); enter({ t: 'create', name: nick(), opts, solo: true }); };
+const openTable = () => enter({ t: 'create', name: nick(), opts });
+const rejoin = () => { code = away; away = null; goFull(true); enter({ t: 'join', code, token: store.get('seat-' + code) }); };
 function home() {
-  const go = () => { const name = nameDraft.trim(); if (!name) return el('f-name').focus(); store.set('name', name); enter(code ? { t: 'join', code, name } : { t: 'create', name }); };
-  const ios = /iPhone/.test(navigator.userAgent) && !navigator.standalone;
-  return h('div', { class: 'home', k: 'home' }, h('a', { class: 'hub', href: 'https://youplus3.com/' }, svg('hub'), 'You+3'), brand(), h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); go(); } }, code ? h('h2', {}, t('invited')) : null,
-    h('label', {}, t('name'), h('input', { type: 'text', id: 'f-name', maxlength: 16, autocomplete: 'nickname', value: nameDraft, oninput: (e) => { nameDraft = e.target.value; } })), langField(),
-    !table && ready ? h('p', { class: 'small dim' }, t('no3d')) : null, error ? h('p', { class: 'err', role: 'alert' }, error) : null, h('button', { class: 'go', type: 'submit' }, t(code ? 'sit' : 'create')), ios ? h('p', { class: 'small dim' }, t('iphone')) : null, helpRow('sueca')));
+  const ios = /iPhone/.test(navigator.userAgent) && !navigator.standalone; const go = code ? () => enter({ t: 'join', code, name: nick() }) : playNow;
+  const big = (cls, key, note, props) => h('button', { class: cls + ' big', ...props }, t(key), h('small', {}, t(note)));
+  return h('div', { class: 'home', k: 'home' }, h('you3-button', { class: 'hub' }), brand(), h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); go(); } }, code ? h('h2', {}, t('invited')) : null,
+    away ? h('button', { class: 'go', type: 'button', k: 'away', onclick: rejoin }, t('goBack')) : null, who2(),
+    !table && ready ? h('p', { class: 'small dim' }, t('no3d')) : null, error ? h('p', { class: 'err', role: 'alert' }, error) : null,
+    code ? h('button', { class: 'go', type: 'submit' }, t('sit')) : [h('div', { class: 'two start' }, big(away ? '' : 'go', 'playNow', 'playNote', { type: 'submit' }), big('', 'withFriends', 'friendsNote', { type: 'button', onclick: openTable })), choices(opts, true, setOpts)],
+    ios ? h('p', { class: 'small dim' }, t('iphone')) : null, helpRow(opts.game)));
 }
 function lobby() {
-  const host = S.host === S.you; const { game, len } = S.opts; const { lens } = GAMES[game]; const others = S.seats.filter(Boolean).length > 1;
-  const invite = async () => { const url = `${location.origin}/?m=${S.code}`; if (low && navigator.share) { try { await navigator.share({ title: 'Cartas', url }); } catch { /* closed */ } return; } try { await navigator.clipboard.writeText(url); showToast(t('copied')); } catch { prompt(t('invite'), url); } };
-  const row = (i) => { const s = S.seats[i]; return h('li', { k: i, class: s ? null : 'empty' }, h('span', { class: 'dot', style: { '--c': colors()[i] } }), h('span', { class: 'nm' }, s ? s.name : t('freeSeat')), !s && pairs() && others ? h('button', { class: 'mini', onclick: () => send({ t: 'seat', i }) }, t('sitHere')) : null); };
-  return h('div', { class: 'home', k: 'lobby' }, brand(), h('div', { class: 'form lobby' }, h('div', { class: 'two', style: { 'align-items': 'center' } }, h('h2', {}, `${t('table')} ${S.code}`), h('button', { onclick: invite }, t('invite'))),
+  const host = S.host === S.you; const { game } = S.opts; const others = S.seats.filter(Boolean).length > 1;
+  const invite = async () => { const url = `${location.origin}/?m=${S.code}`; if (low && navigator.share) { try { await navigator.share({ title: 'Last Trick', url }); } catch { /* closed */ } return; } try { await navigator.clipboard.writeText(url); showToast(t('copied')); } catch { prompt(t('invite'), url); } };
+  const row = (i) => { const s = S.seats[i]; return h('li', { k: i, class: s ? null : 'empty' }, h('span', { class: 'dot', style: { '--c': colors()[i] } }), h('span', { class: 'nm' }, s ? who(i) + (i === S.you && s.name ? ` · ${s.name}` : '') : t('freeSeat')), !s && pairs() && others ? h('button', { class: 'mini', onclick: () => send({ t: 'seat', i }) }, t('sitHere')) : null); };
+  return h('div', { class: 'home', k: 'lobby' }, brand(), h('div', { class: 'form lobby' }, h('div', { class: 'title' }, h('you3-button', { small: true }), h('h2', {}, t('table')), h('button', { class: 'invite', onclick: invite }, t('invite'))),
     h('div', { class: 'who' }, h('ul', { class: 'seats' }, pairs() ? [0, 1].flatMap((n) => [h('li', { k: 'p' + n, class: 'cap' }, t('pair', { n: n + 1 })), row(n), row(n + 2)]) : SEATS.map(row)), pairs() && host && others ? h('button', { onclick: () => send({ t: 'turn' }) }, t('swapPairs')) : null),
-    h('div', { class: 'games' }, h('div', { class: 'small dim' }, t('game')), h('div', { class: 'seg' }, Object.keys(GAMES).map((g) => h('button', { class: game === g ? 'on' : null, 'aria-pressed': String(game === g), disabled: !host, onclick: () => send({ t: 'opts', game: g }) }, t('g_' + g)))), h('p', { class: 'small' }, t('gd_' + game)),
-      lens.length > 1 ? h('div', { class: 'seg' }, [...lens].sort((a, b) => a - b).map((n) => h('button', { class: len === n ? 'on' : null, 'aria-pressed': String(len === n), disabled: !host, onclick: () => send({ t: 'opts', len: n }) }, t(n === 1 ? 'series1' : 'seriesN', { n })))) : null),
-    host ? h('button', { class: 'go', onclick: () => { unlock(); goFull(true); send({ t: 'start' }); } }, t('start')) : h('p', { class: 'info' }, t('hostStarts', { p: S.seats[S.host]?.name })), langField(), helpRow(game)));
+    choices(S.opts, host, setOpts),
+    host ? h('button', { class: 'go', onclick: () => { unlock(); goFull(true); send({ t: 'start' }); } }, t('start')) : h('p', { class: 'info' }, t('hostStarts', { p: nameOf(S.host) })), h('div', { class: 'two self' }, nickLabel(), h('button', { type: 'button', onclick: leave }, t('leave')))));
 }
 function goFull(quiet) { const d = document.documentElement; try { if (document.fullscreenElement) { if (!quiet) document.exitFullscreen(); return; } if (quiet && !low) return; (d.requestFullscreen ?? d.webkitRequestFullscreen)?.call(d)?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch { /* unsupported */ } }
 const pie = (size) => h('div', { class: 'pie ' + size, role: 'timer' }, h('b', {}));
@@ -157,7 +181,7 @@ function results() {
   }
   const missing = SEATS.filter((i) => !S.seats[i].ai && !S.seats[i].auto && !S.seats[i].ready);
   return h('div', { class: 'end', k: 'end' }, h('div', { class: 'form result' + (pairs() ? '' : ' wide') }, h('div', { class: 'head' }, h('h2', {}, title), over ? null : pie('mid-size')), kids,
-    over ? h('button', { class: 'go', onclick: () => send({ t: 'rematch' }) }, t('again')) : ok ? h('p', { class: 'info' }, t('waitFor', { p: names(missing) })) : h('button', { class: 'go', onclick: () => { unlock(); send({ t: 'ready' }); } }, t('next'))));
+    over ? [h('div', { class: 'two' }, h('button', { onclick: leave }, t('leave')), h('button', { class: 'go', onclick: () => send({ t: 'rematch' }) }, t('again'))), h('you3-more', {})] : ok ? h('p', { class: 'info' }, t('waitFor', { p: names(missing) })) : h('button', { class: 'go', onclick: () => { unlock(); send({ t: 'ready' }); } }, t('next'))));
 }
 // What this hand is about: the trump card, or what the hand costs.
 function about() {
@@ -179,7 +203,7 @@ function game() {
   out.push(h('div', { class: 'top', k: 'top' }, h('div', { class: 'phase' }, timed ? pie('big') : null, h('div', {}, h('b', {}, title()), h('span', {}, sub))),
     h('div', { class: 'chips' }, [3, 2, 1, 0].map((k) => (me + k) & 3).map((i) => { const s = S.seats[i]; return h('div', { k: i, class: 'chip' + (S.turn === i || S.winner === i ? ' lead' : ''), style: { '--c': colors()[i] } }, h('div', { class: 'n' }, h('b', {}, who(i)), h('em', {}, s.auto ? t('auto') : said(i) ? said(i) : phase === 'pass' && S.done?.[i] ? '✓' : '')),
       h('div', { class: 'm' }, mini(null, 'tiny'), h('strong', { 'aria-label': t('tricksN', { n: S.won[i] }) }, String(S.won[i])), S.pts?.[i] ? h('i', {}, kind === 'king' ? signed(S.pts[i]) : '+' + S.pts[i]) : null, S.pts ? h('small', {}, num(S.scores[i])) : null), bubbles[i] ? h('div', { class: 'bubble' }, bubbles[i]) : null); })),
-    h('div', { class: 'icons' }, h('button', { k: 'how', 'aria-label': t('how'), onclick: () => openGuide(kind) }, svg('help')), h('button', { k: 'sound', 'aria-label': t('snd_' + soundMode()), onclick: () => showToast(t('snd_' + nextSound())) }, svg(soundMode())), document.fullscreenEnabled ? h('button', { k: 'full', class: 'fs', 'aria-label': t('full_'), onclick: () => goFull() }, svg('full')) : null, h('button', { k: 'menu', 'aria-label': t('menu'), onclick: () => { menu = true; render(); } }, svg('door')))));
+    h('you3-button', { small: true, k: 'you3' })));
   if (!playing) out.push(results());
   else {
     out.push(about(), hand());
@@ -196,15 +220,13 @@ function game() {
       if (panel === 'last') out.push(h('div', { class: 'panel lastp', k: 'last' }, S.last.ids.map((id, i) => { const p = seatOf({ leader: S.last.leader, dir: S.dir }, i); return h('div', { k: i, class: p === S.last.w ? 'won' : null }, mini(id, 'sm'), h('small', {}, who(p))); })));
     }
   }
-  if (menu) out.push(h('div', { class: 'end top-end', k: 'menu', onclick: (e) => { if (e.target === e.currentTarget) { menu = false; render(); } } }, h('div', { class: 'form', role: 'dialog', 'aria-label': t('menu') }, h('div', { class: 'head' }, h('h2', {}, t('menu')), h('button', { class: 'x', 'aria-label': t('close'), onclick: () => { menu = false; render(); } }, '×')),
-    S.host === me ? h('div', { class: 'opt' }, h('button', { onclick: () => { menu = false; send({ t: 'end' }); } }, t('endGame')), h('p', { class: 'small dim' }, t('endNote'))) : null, h('div', { class: 'opt' }, h('button', { onclick: leave }, t('leave')), h('p', { class: 'small dim' }, t('leaveNote'))))));
   return out;
 }
 let ready = false;
 function render() {
   const nodes = [S ? (S.phase === 'lobby' ? lobby() : game()) : home()].flat().filter(Boolean); if (guide) nodes.push(guidePage());
   if (lost && (S || joined || first)) nodes.push(h('div', { class: 'toast', k: 'toast', role: 'status' }, t('lost'))); else if (toast) nodes.push(h('div', { class: 'toast', k: 'toast', role: 'status' }, toast));
-  children(ui, h('div', {}, nodes)); clock();
+  document.body.classList.toggle('playing', live(S)); children(ui, h('div', {}, nodes)); clock();
 }
 let lastTick = 0;
 function clock() {
@@ -213,13 +235,16 @@ function clock() {
   if (secs !== lastTick) { lastTick = secs; if (busy && secs <= 5 && secs > 0) play.tick(); }
 }
 setInterval(clock, 50); addEventListener('resize', render);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (guide) closeGuide(); else { panel = null; menu = false; render(); } } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (guide) closeGuide(); else { panel = null; render(); } } });
+
+// The entry page can send people straight to a table with friends.
+const straight = new URLSearchParams(location.search).has('friends') && !code; if (straight) history.replaceState(null, '', location.pathname);
 
 // The numerals must be loaded before a card is drawn.
 render();
 Promise.all(['800 40px "Barlow Condensed"', 'italic 800 40px "Barlow Condensed"'].map((f) => document.fonts.load(f, '0123456789JQKA'))).catch(() => {}).then(() => {
   drawSheet(low ? 0.75 : 1).toBlob((b) => { document.documentElement.style.setProperty('--sheet', `url(${URL.createObjectURL(b)})`); });
   try { table = new Table(el('table'), { low }); demo = new Demo(table); demoTable(); } catch (e) { console.error('WebGL unavailable', e); table = null; }
-  ready = true; render(); connect();
+  ready = true; render(); connect(); if (straight) openTable();
 });
 window.__game = { get S() { return S; }, get table() { return table; }, send }; // for automated tests

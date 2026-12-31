@@ -114,8 +114,10 @@ export class Room {
   // ---- messages from a player ----------------------------------------------
   handle(i, m) {
     this.touched = this.now(); const s = this.seats[i]; const host = i === this.host;
-    if (this.phase === 'lobby') {
-      if (m.t === 'opts' && host) { if (Object.hasOwn(GAMES, m.game)) this.opts = { game: m.game, len: GAMES[m.game].lens[0] }; if (GAMES[this.opts.game].lens.includes(m.len)) this.opts.len = m.len; this.dirty = true; }
+    if (m.t === 'me') { s.name = m.name ?? s.name; this.dirty = true; }
+    else if (this.phase === 'lobby') {
+      if (m.t === 'leave') { this.seats[i] = null; this.dirty = true; }
+      else if (m.t === 'opts' && host) { if (Object.hasOwn(GAMES, m.game)) this.opts = { game: m.game, len: GAMES[m.game].lens[0] }; if (GAMES[this.opts.game].lens.includes(m.len)) this.opts.len = m.len; this.dirty = true; }
       else if (m.t === 'seat' && SEATS.includes(m.i) && !this.seats[m.i]) { this.seats[m.i] = s; this.seats[i] = null; this.dirty = true; }
       // Turn the other three around: every way of pairing up comes by.
       else if (m.t === 'turn' && host) { const o = SEATS.filter((k) => k !== i); const x = o.map((k) => this.seats[k]); o.forEach((k, n) => { this.seats[k] = x[(n + 1) % 3]; }); this.dirty = true; }

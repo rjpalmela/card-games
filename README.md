@@ -1,6 +1,6 @@
-# Cartas
+# Last Trick
 
-Coletânea de jogos de cartas clássicos para 4 lugares: **Sueca**, **Copas** e **King**. De 1 a 4 pessoas; o computador completa a mesa. O grupo entra uma vez e pode mudar de jogo sem sair da mesa.
+Coletânea de jogos de cartas clássicos para 4 lugares: **Sueca**, **Copas** e **King**. De 1 a 4 pessoas; a IA completa a mesa. O grupo entra uma vez e pode mudar de jogo sem sair da mesa.
 
 ## Correr
 
@@ -30,3 +30,7 @@ A Sueca joga-se para a direita; a Copas e o King para a esquerda. É sempre obri
 - `shared/ai.js`: as AIs imaginam as cartas escondidas e jogam cada hipótese até ao fim; só usam o que esse jogador pode saber
 - `server/room.js`: fases, tempos e lugares; nunca envia a mão de um jogador aos outros
 - `client/scene.js`: mesa 3D; `client/textures.js`: desenho do baralho; `client/main.js`: interface
+
+## Línguas, menu e som
+
+Português, inglês, espanhol, francês, alemão e italiano, nas colunas de `client/i18n.js`. O botão You+3, o menu, o nickname e os níveis de música e efeitos vêm de `client/you3.js`, igual em todos os jogos You+3: muda-se no repositório youplus3-com e corre-se lá `node tools/share.mjs`.
