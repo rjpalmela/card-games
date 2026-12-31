@@ -12,7 +12,7 @@ npm test         # regras e mesas
 npm run sim      # força das AIs e duração das partidas
 ```
 
-No Railway: build `npm run build`, start `node server/index.js`, health check `/health`. Não usar `npm start` em produção (o Railway tomaria cada paragem normal por uma falha). Uma única instância: as mesas vivem na memória do servidor e perdem-se quando este reinicia. `CONTACT_NAME` e `CONTACT_EMAIL` aparecem na página de termos.
+No Railway: build `npm run build`, start `node server/index.js`, health check `/health`. Não usar `npm start` em produção (o Railway tomaria cada paragem normal por uma falha). Uma única instância: as mesas vivem na memória do servidor e perdem-se quando este reinicia. A página de termos e privacidade é uma só para todos os jogos You+3: https://youplus3.com/pt/terms/ (`terms.mjs` no repositório youplus3-com). Atualizar se o jogo passar a guardar mais dados.
 
 ## Regras escolhidas
 

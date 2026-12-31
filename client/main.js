@@ -97,7 +97,7 @@ const chooser = () => h('div', { class: 'choose', k: 'choose', role: 'group', 'a
 
 // ---- screens --------------------------------------------------------------------
 let guide = null; const openGuide = (g) => { guide = g; store.set('guide', 'seen'); render(); }; const closeGuide = () => { guide = null; render(); };
-const legalLink = () => h('a', { href: `/legal.html?lang=${lang}`, target: '_blank', rel: 'noopener' }, t('legal'));
+const legalLink = () => h('a', { href: `https://youplus3.com/${lang === 'pt' ? 'pt/' : ''}terms/`, target: '_blank', rel: 'noopener' }, t('legal'));
 const guidePage = () => h('div', { class: 'end', k: 'guide', onclick: (e) => { if (e.target === e.currentTarget) closeGuide(); } }, h('div', { class: 'form guide', role: 'dialog', 'aria-label': t('how') }, h('div', { class: 'head' }, h('div', { class: 'seg' }, Object.keys(GAMES).map((g) => h('button', { class: g === guide ? 'on' : null, 'aria-pressed': String(g === guide), onclick: () => openGuide(g) }, t('g_' + g)))), h('button', { class: 'x', 'aria-label': t('close'), onclick: closeGuide }, '×')),
   h('div', { class: 'cards', k: guide }, GUIDE[guide][lang].map(([a, b], n) => h('section', { k: n }, h('h3', {}, a), h('p', {}, b)))), h('p', { class: 'small' }, legalLink())));
 const helpRow = (g) => h('div', { class: 'helprow' }, h('button', { type: 'button', class: store.get('guide') ? null : 'new', onclick: () => openGuide(g) }, t('how')), legalLink());
