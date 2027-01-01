@@ -4,13 +4,15 @@ import * as TX from './textures.js';
 import { seatOf } from '../shared/trick.js';
 
 const { PLAYER_COLORS, COLS, ROWS, BACK } = TX; const SEATS = [0, 1, 2, 3];
-const UP = new THREE.Vector3(0, 1, 0); const CW = 1.3; const CH = 1.82; const MAXFAN = 13; const TRICK = 1.38;
+const UP = new THREE.Vector3(0, 1, 0); const CW = 1.3; const CH = 1.82; const MAXFAN = 13;
+// How big the cards of a trick are and how far from the middle: on a small screen they fill the mat.
+const TRICK = { size: 1.38, x: 2.02, z: 1.34 }; const TRICK_LOW = { size: 1.86, x: 2.6, z: 1.74 };
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const flat = (yaw, faceUp) => new THREE.Quaternion().setFromAxisAngle(UP, yaw).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(faceUp ? -Math.PI / 2 : Math.PI / 2, 0, faceUp ? 0 : Math.PI)));
 
 export class Table {
   constructor(el, { low = false } = {}) {
-    this.low = low;
+    this.low = low; this.lay = low ? TRICK_LOW : TRICK; this.sharp = Math.min(devicePixelRatio, low ? 2.5 : 2); this.slow = 0;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true, powerPreference: 'high-performance' }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#120F22'); this.scene.fog = new THREE.Fog('#120F22', 20, 40);
@@ -39,7 +41,7 @@ export class Table {
     // The ring wears the colour of whoever is to play.
     this.ringMat = new THREE.MeshStandardMaterial({ color: '#FFF6E4', roughness: 0.5, emissive: '#FFF6E4', emissiveIntensity: 0.2 }); this.ringColor = new THREE.Color('#FFF6E4');
     const band = this.mesh(new THREE.RingGeometry(4.36, 4.5, 96), this.ringMat, false); band.rotation.x = -Math.PI / 2; band.position.y = 0.045; this.scene.add(band);
-    this.cardMat = new THREE.MeshStandardMaterial({ map: this.tex(TX.drawSheet(this.low ? 0.75 : 1)), roughness: 0.75, color: '#D6D2CC' }); this.geos = {};
+    this.cardMat = new THREE.MeshStandardMaterial({ map: this.tex(TX.drawSheet(this.low)), roughness: 0.75, color: '#D6D2CC' }); this.geos = {};
   }
   geo(n) {
     if (this.geos[n]) return this.geos[n];
@@ -81,11 +83,11 @@ export class Table {
   }
   setTurn(seat) { this.ringColor.set(seat >= 0 ? this.colors[seat] : '#FFF6E4'); }
   // Cards of a trick lie before their players, all readable from my seat.
-  slot(seat, i) { const k = (seat - this.me) & 3; return new THREE.Vector3([0, 2.02, 0, -2.02][k], 0.07 + i * 0.012, [1.34, 0, -1.34, 0][k]); }
+  slot(seat, i) { const k = (seat - this.me) & 3; const { x, z } = this.lay; return new THREE.Vector3([0, x, 0, -x][k], 0.07 + i * 0.012, [z, 0, -z, 0][k]); }
   hold(seat) { return this.place(seat, 0, seat === this.me ? 1.8 : 1, seat === this.me ? 7 : 5.7); }
   put(seat, id, now = false) {
     const c = this.card(id); const i = this.trick.length; const to = this.slot(seat, i); const lean = [0, 0.07, -0.04, -0.07][(seat - this.me) & 3];
-    c.userData = { id, seat }; c.quaternion.copy(flat(lean, true)); c.scale.setScalar(TRICK); this.dyn.add(c); this.trick.push(c); if (now) { c.position.copy(to); return; }
+    c.userData = { id, seat }; c.quaternion.copy(flat(lean, true)); c.scale.setScalar(this.lay.size); this.dyn.add(c); this.trick.push(c); if (now) { c.position.copy(to); return; }
     const from = this.hold(seat); c.position.copy(from); this.tween(380, (k) => { const e = ease(k); c.position.lerpVectors(from, to, e); c.position.y += Math.sin(e * Math.PI) * 0.8; }, c);
   }
   pile(seat, i) { return this.place(seat, 2.75, 0.05 + i * 0.035, 3.05); }
@@ -93,7 +95,7 @@ export class Table {
   take(seat) {
     const l = this.trick; this.trick = []; if (!l.length) return; const i = this.piles[seat].length; const to = this.pile(seat, i); const q1 = flat(this.yaw(seat) + (i % 2 ? Math.PI / 2 : 0), false); const run = this.run;
     const start = l.map((c) => [c.position.clone(), c.quaternion.clone()]);
-    this.tween(560, (k) => { const e = ease(k); l.forEach((c, n) => { c.position.lerpVectors(start[n][0], to, e); c.position.y += Math.sin(e * Math.PI) * (0.5 + n * 0.05); c.quaternion.slerpQuaternions(start[n][1], q1, Math.max(0, e * 1.4 - 0.4)); c.scale.setScalar(TRICK - (TRICK - 0.7) * e); }); }).then(() => { l.forEach((c) => c.removeFromParent()); if (run === this.run) this.heap(seat); });
+    this.tween(560, (k) => { const e = ease(k); l.forEach((c, n) => { c.position.lerpVectors(start[n][0], to, e); c.position.y += Math.sin(e * Math.PI) * (0.5 + n * 0.05); c.quaternion.slerpQuaternions(start[n][1], q1, Math.max(0, e * 1.4 - 0.4)); c.scale.setScalar(this.lay.size - (this.lay.size - 0.7) * e); }); }).then(() => { l.forEach((c) => c.removeFromParent()); if (run === this.run) this.heap(seat); });
     this.piles[seat].push(null); // keeps the place until the cards land
   }
   heap(seat) { const at = this.piles[seat].indexOf(null); if (at < 0) return; const c = this.card(-1); c.scale.setScalar(0.7); c.position.copy(this.pile(seat, at)); c.quaternion.copy(flat(this.yaw(seat) + (at % 2 ? Math.PI / 2 : 0), false)); this.dyn.add(c); this.piles[seat][at] = c; }
@@ -125,15 +127,17 @@ export class Table {
   win(seats) { this.cheer = { p: seats, t: performance.now() }; }
 
   tween(ms, fn, key) { return new Promise((done) => { if (key) for (const t of this.tweens) if (t.key === key) this.tweens.delete(t); this.tweens.add({ t0: performance.now(), ms, fn, done, key }); }); }
-  resize() { const w = innerWidth; const h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.low ? 1.7 : 2)); this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.setViewOffset(w, h, 0, h * 0.075, w, h); this.cam.updateProjectionMatrix(); }
+  resize() { const w = innerWidth; const h = innerHeight; this.renderer.setPixelRatio(this.sharp); this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.setViewOffset(w, h, 0, h * 0.075, w, h); this.cam.updateProjectionMatrix(); }
   input(el) {
     let p = null; let moved = 0;
     el.addEventListener('pointerdown', (e) => { p = [e.clientX, e.clientY]; moved = 0; el.setPointerCapture(e.pointerId); });
     el.addEventListener('pointermove', (e) => { if (!p) return; const dx = e.clientX - p[0]; const dy = e.clientY - p[1]; p = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 8) { this.orbit.a = Math.max(-0.7, Math.min(0.7, this.orbit.a - dx * 0.004)); this.orbit.p = Math.max(-0.5, Math.min(0.35, this.orbit.p - dy * 0.003)); } });
     for (const x of ['pointerup', 'pointercancel']) el.addEventListener(x, () => { p = null; });
   }
+  // A phone that cannot keep up while cards move gets fewer pixels instead of a jerky table.
+  pace(ms) { if (!this.low || this.sharp <= 1.7 || ms > 250) return; this.slow = Math.max(0, this.slow + (ms > 30 ? 1 : -1)); if (this.slow > 45) { this.slow = 0; this.sharp = Math.max(1.7, this.sharp - 0.4); this.resize(); } }
   frame(t) {
-    const quiet = !this.tweens.size; if (quiet && t - this.last < (this.low ? 32 : 15)) return; const dt = Math.min(0.1, (t - this.last) / 1000); this.last = t; const now = performance.now();
+    const quiet = !this.tweens.size; if (quiet && t - this.last < (this.low ? 32 : 15)) return; if (!quiet && !this.still) this.pace(t - this.last); this.still = quiet; const dt = Math.min(0.1, (t - this.last) / 1000); this.last = t; const now = performance.now();
     for (const w of [...this.tweens]) { const k = Math.min(1, (now - w.t0) / w.ms); w.fn(k); if (k >= 1) { this.tweens.delete(w); w.done(); } }
     const z = 1 / Math.min(1, this.cam.aspect / 1.55); const s = new THREE.Spherical().setFromVector3(new THREE.Vector3(0, 11.3 * z, 12.6 * z)); s.theta += this.orbit.a; s.phi = Math.min(1.25, Math.max(0.1, s.phi + this.orbit.p));
     this.camPos.lerp(new THREE.Vector3().setFromSpherical(s), 1 - Math.exp(-dt * 5)); this.cam.position.copy(this.camPos); this.cam.lookAt(0, 0.3, 0);

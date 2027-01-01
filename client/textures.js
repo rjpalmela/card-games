@@ -24,7 +24,7 @@ const L = [0, 1 / 3, 2 / 3, 1]; const SPOTS = {
 const poly = (c, l, fill) => { c.fillStyle = fill; c.beginPath(); l.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.fill(); };
 const disc = (c, x, y, r, fill) => { c.fillStyle = fill; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
 // A court card is one half drawn twice: plain shapes, like the people round the table.
-function court(c, s, r) {
+function court(c, s, r, bare) {
   const main = suitColor(s); const skin = '#E3B283'; const hair = r === J ? '#B5642A' : r === Q ? '#3A2418' : '#8C8799';
   const w = 142; const top = 52; const mid = H / 2; const x = W / 2;
   c.save(); c.beginPath(); c.rect(x - w / 2, top, w, mid - top); c.clip(); c.fillStyle = '#F4E3C2'; c.fillRect(0, 0, W, H);
@@ -40,7 +40,14 @@ function court(c, s, r) {
   if (r === K) { poly(c, [[x - 28, 74], [x - 32, 50], [x - 15, 63], [x, 44], [x + 15, 63], [x + 32, 50], [x + 28, 74]], GOLD); disc(c, x, 67, 4, main); }
   if (r === Q) { poly(c, [[x - 27, 74], [x - 22, 60], [x - 11, 68], [x, 54], [x + 11, 68], [x + 22, 60], [x + 27, 74]], GOLD); for (const k of [-22, 0, 22]) disc(c, x + k, k ? 60 : 55, 4, CREAM); }
   if (r === J) { poly(c, [[x - 33, 75], [x - 26, 57], [x + 28, 55], [x + 35, 75]], main); poly(c, [[x - 34, 76], [x - 34, 70], [x + 36, 70], [x + 36, 76]], GOLD); c.strokeStyle = GOLD; c.lineWidth = 5; c.beginPath(); c.moveTo(x + 22, 70); c.quadraticCurveTo(x + 42, 60, x + 52, 74); c.stroke(); }
-  c.restore(); c.fillStyle = main; pip(c, s, x - 51, top + 23, 32);
+  c.restore(); if (!bare) { c.fillStyle = main; pip(c, s, x - 51, top + 23, 32); }
+}
+// The pack for small screens: an index twice the size and, in place of the pips, one large suit.
+function drawLarge(c, id) {
+  const s = suitOf(id); const r = rankOf(id); const col = suitColor(s); const name = NAMES[r]; const paper = '#FFFBF2'; c.fillStyle = paper; c.fillRect(0, 0, W, H); const turn = (fn) => { for (const t of [0, 1]) { c.save(); if (t) { c.translate(W, H); c.rotate(Math.PI); } fn(); c.restore(); } };
+  if (r >= J && r <= K) { turn(() => court(c, s, r, true)); c.strokeStyle = col; c.lineWidth = 3; c.strokeRect(W / 2 - 71, 52, 142, H - 104); turn(() => { c.fillStyle = paper; c.fillRect(0, 0, 76, 142); }); }
+  else { c.fillStyle = col; pip(c, s, W / 2 + 12, H / 2, 128); }
+  turn(() => { c.fillStyle = col; c.font = '800 86px "Barlow Condensed"'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.save(); c.translate(39, 70); if (name === '10') c.scale(0.84, 1); c.fillText(name, 0, 0); c.restore(); pip(c, s, 39, 107, 62); });
 }
 function drawFace(c, id) {
   const s = suitOf(id); const r = rankOf(id); const col = suitColor(s); c.fillStyle = '#FFFBF2'; c.fillRect(0, 0, W, H); const name = NAMES[r];
@@ -54,10 +61,10 @@ function drawBack(c) {
   c.strokeStyle = 'rgba(255,246,228,.32)'; c.lineWidth = 3; for (let k = -H; k < W + H; k += 26) { c.beginPath(); c.moveTo(k, 0); c.lineTo(k + H, H); c.moveTo(k, H); c.lineTo(k + H, 0); c.stroke(); }
   poly(c, [[W / 2, H / 2 - 92], [W / 2 + 74, H / 2], [W / 2, H / 2 + 92], [W / 2 - 74, H / 2]], CREAM); [[0, -40], [34, 0], [0, 40], [-34, 0]].forEach(([x, y], i) => { c.fillStyle = suitColor(i); pip(c, i, W / 2 + x, H / 2 + y, 38); }); c.restore();
 }
-export function drawSheet(scale = 1) {
-  const cv = canvas(COLS * W * scale, ROWS * H * scale); const c = cv.getContext('2d');
-  const cell = (n, fn) => { c.save(); c.scale(scale, scale); c.translate((n % COLS) * W, Math.floor(n / COLS) * H); c.beginPath(); c.rect(0, 0, W, H); c.clip(); fn(); c.restore(); };
-  for (let id = 0; id < 52; id++) cell(id, () => drawFace(c, id)); cell(BACK, () => drawBack(c)); return cv;
+export function drawSheet(large = false) {
+  const cv = canvas(COLS * W, ROWS * H); const c = cv.getContext('2d');
+  const cell = (n, fn) => { c.save(); c.translate((n % COLS) * W, Math.floor(n / COLS) * H); c.beginPath(); c.rect(0, 0, W, H); c.clip(); fn(); c.restore(); };
+  for (let id = 0; id < 52; id++) cell(id, () => (large ? drawLarge : drawFace)(c, id)); cell(BACK, () => drawBack(c)); return cv;
 }
 export function drawWood(size) {
   const cv = canvas(size, size); const c = cv.getContext('2d');

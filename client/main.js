@@ -244,7 +244,7 @@ const straight = new URLSearchParams(location.search).has('friends') && !code; i
 // The numerals must be loaded before a card is drawn.
 render();
 Promise.all(['800 40px "Barlow Condensed"', 'italic 800 40px "Barlow Condensed"'].map((f) => document.fonts.load(f, '0123456789JQKA'))).catch(() => {}).then(() => {
-  drawSheet(low ? 0.75 : 1).toBlob((b) => { document.documentElement.style.setProperty('--sheet', `url(${URL.createObjectURL(b)})`); });
+  drawSheet(low).toBlob((b) => { document.documentElement.style.setProperty('--sheet', `url(${URL.createObjectURL(b)})`); });
   try { table = new Table(el('table'), { low }); demo = new Demo(table); demoTable(); } catch (e) { console.error('WebGL unavailable', e); table = null; }
   ready = true; render(); connect(); if (straight) openTable();
 });
